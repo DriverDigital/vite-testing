@@ -28,63 +28,72 @@ Reference: https://github.com/barrel/shopify-vite/issues/237
 │       └── styles/
 │           ├── main.css       # CSS with actual rules (works correctly)
 │           └── theme.css      # CSS with actual rules (works correctly)
-├── vite.config.js             # Uses vite-plugin-shopify (array-based input)
+├── vite.config.js             # Default: uses vite-plugin-shopify
 └── package.json
 ```
 
 ## Reproduction Steps
 
-1. Install dependencies:
-   ```bash
-   npm install
-   ```
+### Using vite-plugin-shopify (default config)
 
-2. Build:
-   ```bash
-   npm run build
-   ```
+The current `vite.config.js` uses vite-plugin-shopify, which internally uses array-based input via glob discovery:
 
-3. Check manifest:
-   ```bash
-   cat assets/.vite/manifest.json
-   ```
+```bash
+npm install
+npm run build
+cat assets/.vite/manifest.json
+```
 
-## Testing Array vs Object Input
+### Minimal reproduction (no plugin)
 
-### Array-based input (BUG):
+You can also reproduce without vite-plugin-shopify by using array input directly:
+
 ```js
 // vite.config.js
+import { defineConfig } from 'vite'
+
 export default defineConfig({
   build: {
     manifest: true,
     rollupOptions: {
       input: [
         'frontend/entrypoints/main.css',
-        'frontend/entrypoints/main.js'
+        'frontend/entrypoints/main.js',
+        'frontend/entrypoints/styles/main.css',
+        'frontend/entrypoints/styles/theme.css'
       ]
     }
   }
 })
 ```
 
+```bash
+npm run build
+cat dist/.vite/manifest.json
+```
+
+## Array vs Object Input
+
+### Array-based input (BUG):
+```js
+rollupOptions: {
+  input: [
+    'frontend/entrypoints/main.css',
+    'frontend/entrypoints/main.js'
+  ]
+}
+```
 Result: `frontend/entrypoints/main.css` is **missing** `isEntry: true`
 
 ### Object-based input (WORKS):
 ```js
-// vite.config.js
-export default defineConfig({
-  build: {
-    manifest: true,
-    rollupOptions: {
-      input: {
-        'main-css': 'frontend/entrypoints/main.css',
-        'main-js': 'frontend/entrypoints/main.js'
-      }
-    }
+rollupOptions: {
+  input: {
+    'main-css': 'frontend/entrypoints/main.css',
+    'main-js': 'frontend/entrypoints/main.js'
   }
-})
+}
 ```
-
 Result: All entries have `isEntry: true` ✓
 
 ## Why This Matters
@@ -97,6 +106,18 @@ const input = glob.sync(['frontend/entrypoints/**/*'], { onlyFiles: true });
 ```
 
 Array-based input is a valid Rollup format - both formats should produce consistent manifest output.
+
+## Workaround
+
+Plugins can work around this by converting the array to an object:
+
+```js
+const inputObject = input.reduce((acc, file) => {
+  const key = path.relative(entrypointsDir, file);
+  acc[key] = file;
+  return acc;
+}, {});
+```
 
 ## Version Testing
 
