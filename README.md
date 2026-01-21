@@ -1,14 +1,19 @@
 # Vite CSS Import-Only Entry Missing `isEntry` Reproduction
 
-Minimal reproduction for a Vite regression where CSS entry files containing only `@import` statements are missing `isEntry: true` in the manifest.
+Minimal reproduction for a Vite regression where CSS entry files containing only `@import` statements are missing `isEntry: true` in the manifest when using array-based input.
 
 ## Issue Summary
 
-When a CSS entry file contains only `@import` statements (no actual CSS rules), Vite correctly bundles the imported content but fails to mark the entry with `isEntry: true` in `manifest.json`.
+When a CSS entry file contains only `@import` statements (no actual CSS rules) and entries are specified as an **array** in `rollupOptions.input`, Vite fails to mark the entry with `isEntry: true` in `manifest.json`.
 
 - **Regression introduced:** Vite 7.2.0
 - **Works correctly in:** Vite 7.0.0, 7.1.x
-- **Broken in:** Vite 7.2.0+
+- **Root cause:** Array-based input handling differs from object-based input
+
+| Input Format | Import-only CSS `isEntry` |
+|--------------|---------------------------|
+| `string[]` array | **MISSING** ❌ |
+| `Record<string, string>` object | **Present** ✅ |
 
 Reference: https://github.com/barrel/shopify-vite/issues/237
 
@@ -23,7 +28,7 @@ Reference: https://github.com/barrel/shopify-vite/issues/237
 │       └── styles/
 │           ├── main.css       # CSS with actual rules (works correctly)
 │           └── theme.css      # CSS with actual rules (works correctly)
-├── vite.config.js             # Uses vite-plugin-shopify
+├── vite.config.js             # Uses vite-plugin-shopify (array-based input)
 └── package.json
 ```
 
@@ -44,47 +49,63 @@ Reference: https://github.com/barrel/shopify-vite/issues/237
    cat assets/.vite/manifest.json
    ```
 
-## Expected Manifest
+## Testing Array vs Object Input
 
-```json
-{
-  "frontend/entrypoints/main.css": {
-    "file": "main-[hash].css",
-    "src": "frontend/entrypoints/main.css",
-    "isEntry": true
+### Array-based input (BUG):
+```js
+// vite.config.js
+export default defineConfig({
+  build: {
+    manifest: true,
+    rollupOptions: {
+      input: [
+        'frontend/entrypoints/main.css',
+        'frontend/entrypoints/main.js'
+      ]
+    }
   }
-}
+})
 ```
 
-## Actual Manifest (Vite 7.2.0+)
+Result: `frontend/entrypoints/main.css` is **missing** `isEntry: true`
 
-```json
-{
-  "frontend/entrypoints/main.css": {
-    "file": "main-[hash].css",
-    "src": "frontend/entrypoints/main.css"
+### Object-based input (WORKS):
+```js
+// vite.config.js
+export default defineConfig({
+  build: {
+    manifest: true,
+    rollupOptions: {
+      input: {
+        'main-css': 'frontend/entrypoints/main.css',
+        'main-js': 'frontend/entrypoints/main.js'
+      }
+    }
   }
-}
+})
 ```
 
-Note: `isEntry: true` is **missing** for the import-only CSS file, while other entries have it.
+Result: All entries have `isEntry: true` ✓
 
-## Impact
+## Why This Matters
 
-Build tools and plugins that rely on the manifest to identify entry points cannot distinguish these CSS files from non-entry chunks. This breaks integrations like `vite-plugin-shopify` that generate template snippets based on manifest entries.
+Plugins like `vite-plugin-shopify` use glob-based entry discovery which naturally produces array input:
 
-## Verification
+```js
+const input = glob.sync(['frontend/entrypoints/**/*'], { onlyFiles: true });
+// Returns: ['frontend/entrypoints/main.css', 'frontend/entrypoints/main.js', ...]
+```
 
-Test with different Vite versions:
+Array-based input is a valid Rollup format - both formats should produce consistent manifest output.
+
+## Version Testing
 
 ```bash
 # Works correctly
 npm install vite@7.1.0 --save-dev
 npm run build
-cat assets/.vite/manifest.json | grep -A4 'main.css"'
 
 # Bug present
 npm install vite@7.2.0 --save-dev
 npm run build
-cat assets/.vite/manifest.json | grep -A4 'main.css"'
 ```
