@@ -1,13 +1,11 @@
 import { defineConfig } from 'vite'
+import shopify from 'vite-plugin-shopify'
 
 export default defineConfig({
-  build: {
-    // Ensure CSS is processed
-    cssCodeSplit: true,
-    rollupOptions: {
-      input: {
-        main: '/index.html'
-      }
-    }
-  }
+  plugins: [
+    shopify({
+      themeRoot: '.',
+      sourceCodeDir: 'frontend'
+    })
+  ]
 })

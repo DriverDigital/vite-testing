@@ -1,10 +1,14 @@
-# Vite CSS Import Issue Reproduction
+# Vite CSS Import-Only Entry Missing `isEntry` Reproduction
 
-This is a minimal reproduction repository for demonstrating an issue with Vite when a CSS file contains only `@import` statements.
+Minimal reproduction for a Vite regression where CSS entry files containing only `@import` statements are missing `isEntry: true` in the manifest.
 
-## Issue Description
+## Issue Summary
 
-This reproduction demonstrates behavior with CSS-only entrypoints where the main CSS file contains only `@import` statements to other CSS files.
+When a CSS entry file contains only `@import` statements (no actual CSS rules), Vite correctly bundles the imported content but fails to mark the entry with `isEntry: true` in `manifest.json`.
+
+- **Regression introduced:** Vite 7.2.0
+- **Works correctly in:** Vite 7.0.0, 7.1.x
+- **Broken in:** Vite 7.2.0+
 
 Reference: https://github.com/barrel/shopify-vite/issues/237
 
@@ -12,57 +16,75 @@ Reference: https://github.com/barrel/shopify-vite/issues/237
 
 ```
 .
-├── index.html          # HTML entry point that links to main.css
-├── main.js             # Minimal JS entry point
-├── main.css            # CSS file that ONLY contains @import statements
-├── styles/
-│   ├── base.css        # Actual CSS rules for base styles
-│   └── theme.css       # Actual CSS rules for theme styles
-├── vite.config.js      # Vite configuration
-└── package.json        # Project dependencies
+├── frontend/
+│   └── entrypoints/
+│       ├── main.css           # CSS with ONLY @import statements (BUG)
+│       ├── main.js            # JS entry (works correctly)
+│       └── styles/
+│           ├── main.css       # CSS with actual rules (works correctly)
+│           └── theme.css      # CSS with actual rules (works correctly)
+├── vite.config.js             # Uses vite-plugin-shopify
+└── package.json
 ```
 
-## Key Files
-
-### main.css
-This file contains **only** `@import` statements:
-```css
-@import './styles/base.css';
-@import './styles/theme.css';
-```
-
-### styles/base.css and styles/theme.css
-These files contain the actual CSS rules.
-
-## How to Reproduce
+## Reproduction Steps
 
 1. Install dependencies:
    ```bash
    npm install
    ```
 
-2. Run development server:
-   ```bash
-   npm run dev
-   ```
-
-3. Build for production:
+2. Build:
    ```bash
    npm run build
    ```
 
-4. Check the generated build output in `dist/` directory
+3. Check manifest:
+   ```bash
+   cat assets/.vite/manifest.json
+   ```
 
-## Expected Behavior
+## Expected Manifest
 
-The CSS should be properly bundled and all styles should be applied regardless of whether the main CSS file contains only imports or actual CSS rules.
+```json
+{
+  "frontend/entrypoints/main.css": {
+    "file": "main-[hash].css",
+    "src": "frontend/entrypoints/main.css",
+    "isEntry": true
+  }
+}
+```
 
-## Actual Behavior
+## Actual Manifest (Vite 7.2.0+)
 
-(Describe the specific issue you're experiencing with this setup)
+```json
+{
+  "frontend/entrypoints/main.css": {
+    "file": "main-[hash].css",
+    "src": "frontend/entrypoints/main.css"
+  }
+}
+```
 
-## Environment
+Note: `isEntry: true` is **missing** for the import-only CSS file, while other entries have it.
 
-- Node.js: v20.x
-- npm: v10.x
-- Vite: ^6.0.3
+## Impact
+
+Build tools and plugins that rely on the manifest to identify entry points cannot distinguish these CSS files from non-entry chunks. This breaks integrations like `vite-plugin-shopify` that generate template snippets based on manifest entries.
+
+## Verification
+
+Test with different Vite versions:
+
+```bash
+# Works correctly
+npm install vite@7.1.0 --save-dev
+npm run build
+cat assets/.vite/manifest.json | grep -A4 'main.css"'
+
+# Bug present
+npm install vite@7.2.0 --save-dev
+npm run build
+cat assets/.vite/manifest.json | grep -A4 'main.css"'
+```
